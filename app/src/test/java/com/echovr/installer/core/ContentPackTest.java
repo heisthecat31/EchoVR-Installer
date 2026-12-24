@@ -123,8 +123,23 @@ public class ContentPackTest {
     }
 
     @Test
-    public void whatThePlayerRemovedStaysOff() throws Exception {
+    public void removeLobbyCombatLeavesTheRestOfCombat() throws Exception {
         File settings = new File(target, "EVR/evr-settings.json");
+        assertTrue(settings.getParentFile().mkdirs());
+        Files.write(settings.toPath(), "{\"combat\":false}".getBytes(StandardCharsets.UTF_8));
+        String xmas = unpack(XMAS, "{\"id\":\"xmas\"}");
+        String combat = unpack(PATH, "{\"id\":\"combat\",\"files\":{\"lib/arm64-v8a/libvrapi.so\":{},"
+                + "\"lib/arm64-v8a/libf808c072bb49da47.so\":{},\"lib/arm64-v8a/liba.so\":{},\"afk/decals.bin\":{}}}");
+        assertInUse(xmas, combat);
+        JSONObject line = state().getJSONArray("in_use").getJSONObject(1);
+        assertEquals("no_lobby", line.getString("part"));
+        assertEquals("[\"liba.so\",\"libvrapi.so\"]", line.getJSONArray("only").toString());
+        assertFalse(state().getJSONArray("in_use").getJSONObject(0).has("only"));
+    }
+
+    @Test
+    public void whatThePlayerRemovedStaysOff() throws Exception {
+        File settings = new File(target, "EVR/config.json");
         assertTrue(settings.getParentFile().mkdirs());
         Files.write(settings.toPath(), "{\"combat\":false}".getBytes(StandardCharsets.UTF_8));
         String xmas = unpack(XMAS, "{\"id\":\"xmas\"}");

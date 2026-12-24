@@ -18,6 +18,7 @@ import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -29,6 +30,12 @@ import java.util.zip.ZipFile;
 public class ContentPack {
     /** What a content pack (content-&lt;id&gt;.zip) and a posters or cosmetics pack say about themselves. */
     private static final String INDEX = "pack.json", ASSET_INDEX = "evr_cdn.json";
+
+    /**
+     * The lobby's script. Echo Combat's copy loads the lobby's Combat section, the game's own does not. "Remove Lobby Combat"
+     * leaves out this one and nothing else (cdn_store_quest.cpp, kLobbyScript).
+     */
+    private static final String LIBRARIES = "lib/arm64-v8a/", LOBBY_SCRIPT = "libf808c072bb49da47.so";
 
     private final File cdnDir;
 
@@ -169,27 +176,38 @@ public class ContentPack {
             if (!inSeason(pack.optJSONObject("season"), today)) continue;
             // The Christmas pack lies over every other one
             int order = id.equals("xmas") ? 1 << 30 : pack.optInt("order");
-            lines.put(String.format(Locale.ROOT, "%010d %s", order, path),
-                    new JSONObject().put("sha256", sha256).put("pack_json_sha256", Hashes.sha256(index, token)));
+            JSONObject line = new JSONObject().put("sha256", sha256).put("pack_json_sha256", Hashes.sha256(index, token));
+            if (id.equals("combat") && isOff("evr-settings.json", "combat")) line.put("part", "no_lobby").put("only", allButTheLobby(pack));
+            lines.put(String.format(Locale.ROOT, "%010d %s", order, path), line);
         }
         JSONArray result = new JSONArray();
         for (JSONObject line : lines.descendingMap().values()) result.put(line);
         return result;
     }
 
-    /** "Remove Combat" in the game, or a config.json that says so. */
-    private boolean turnedOff(String id) {
-        String key = id.equals("combat") ? "combat" : id.equals("xmas") ? "maps" : null;
-        if (key == null) return false;
-        File evr = cdnDir.getParentFile();
-        for (File file : new File[] {new File(evr, "evr-settings.json"), new File(evr, "config.json")}) {
-            try (InputStream in = new FileInputStream(file)) {
-                if (Boolean.FALSE.equals(new JSONObject(text(in)).opt(key))) return true;
-            } catch (IOException | JSONException e) {
-                // not there or not readable: on, as in the game
-            }
+    /** The libraries of Echo Combat without the lobby's Combat section; its terminals and effects stay. */
+    private static JSONArray allButTheLobby(JSONObject pack) {
+        JSONObject files = pack.optJSONObject("files");
+        TreeSet<String> names = new TreeSet<>();
+        if (files != null) for (Iterator<String> it = files.keys(); it.hasNext(); ) {
+            String name = it.next();
+            if (name.startsWith(LIBRARIES) && !name.endsWith("/" + LOBBY_SCRIPT)) names.add(name.substring(LIBRARIES.length()));
         }
-        return false;
+        return new JSONArray(names);
+    }
+
+    /** Off as a whole: only config.json says that. "combat" in evr-settings.json is the game's "Remove Lobby Combat". */
+    private boolean turnedOff(String id) {
+        if (id.equals("combat")) return isOff("config.json", "combat");
+        return id.equals("xmas") && (isOff("evr-settings.json", "maps") || isOff("config.json", "maps"));
+    }
+
+    private boolean isOff(String file, String key) {
+        try (InputStream in = new FileInputStream(new File(cdnDir.getParentFile(), file))) {
+            return Boolean.FALSE.equals(new JSONObject(text(in)).opt(key));
+        } catch (IOException | JSONException e) {
+            return false; // not there or not readable: on, as in the game
+        }
     }
 
     /** {"from": "12-01", "to": "01-07"}, both included; none: always. */
