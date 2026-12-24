@@ -59,8 +59,8 @@ Uninstalling Echo VR removes the configs as well.
   [EVR-Runtime](https://github.com/echo-vrce/EVR-Runtime) release, puts the two together, signs the result with a key made
   on your headset, and installs it. Every file is checked first. If anything doesn't match, nothing is installed.
 - **Goes on where it stopped:** cancelled, lost the connection, or the headset went to sleep? Tap the same button again.
-- **Stable or beta:** pick the channel in **Settings** before you install. To move an Echo VR that's already installed, change the
-  channel, then tap **Repair Echo VR**.
+- **Stable or beta:** pick the channel in **Settings**. An Echo VR that's already installed offers you the switch the next time it starts
+  (from EVR-Runtime 1.0.1; before that, tap **Repair Echo VR** after changing the channel).
 - **Self-updating:** tells you when a new installer version is out and installs it for you.
 - **Maintenance tools:** repair Echo VR, reinstall game data, clear the download cache, or uninstall Echo VR completely.
 

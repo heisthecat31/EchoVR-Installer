@@ -274,6 +274,11 @@ public class InstallerManager {
         return true;
     }
 
+    /** Puts the channel picked in Settings where the game reads it. */
+    public void tellGameTheChannel() {
+        if (!stateExecutor.isShutdown()) stateExecutor.execute(() -> Channel.tellGame(context, GAME_FILES_DIR));
+    }
+
     public interface ConfigChange {
         void run(ConfigStore store) throws IOException;
     }
@@ -390,6 +395,7 @@ public class InstallerManager {
                     packProblem = "A part of it couldn't be unpacked.";
                 }
             }
+            Channel.tellGame(context, GAME_FILES_DIR);
             String problem = packProblem;
             post(token, () -> {
                 listener.onTaskFinished();

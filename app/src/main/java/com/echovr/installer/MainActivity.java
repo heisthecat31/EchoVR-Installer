@@ -90,6 +90,7 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
 
         initializeViews();
         refreshSizes();
+        manager.tellGameTheChannel(); // a pick from before the game was told
         checkInstallPermission();
         offerOldInstallerRemoval();
 
@@ -225,10 +226,11 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
             description.setText((isBeta
                     ? "Get new Echo VR builds as soon as they're out. They may have bugs."
                     : "Get Echo VR builds once they've been tested.")
-                    + (isPackageInstalled(ECHO_VR_PACKAGE) ? " To move the Echo VR on this headset, tap Repair Echo VR after changing this." : ""));
+                    + (isPackageInstalled(ECHO_VR_PACKAGE) ? " Echo VR offers you the switch the next time it starts." : ""));
         };
         View.OnClickListener pick = v -> {
             Channel.setBeta(this, v == beta);
+            manager.tellGameTheChannel();
             render.run();
             refreshSizes();
         };
