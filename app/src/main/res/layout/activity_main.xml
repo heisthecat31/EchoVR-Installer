@@ -152,10 +152,10 @@
                             android:textColor="@color/echo_text" />
 
                         <TextView
+                            android:id="@+id/downloadSizeText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textSize="11sp"
-                            android:text="Latest build, updates install over it"
                             android:textColor="@color/echo_text_dim"
                             android:layout_marginTop="1dp" />
 
@@ -176,7 +176,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:textSize="11sp"
-                android:text="After Echo VR is installed, game data installation will be required."
+                android:text="You only do this once. Later updates come inside the game."
                 android:textColor="@color/echo_text_faint"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="20dp"
@@ -357,9 +357,9 @@
                 android:layout_marginBottom="14dp">
 
                 <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/checkGameUpdatesButton"
+                    android:id="@+id/repairButton"
                     style="@style/ActionRow"
-                    android:text="Check Echo Updates"
+                    android:text="Repair Echo VR"
                     android:drawableStart="@drawable/ic_refresh"
                     android:visibility="gone" />
 
@@ -368,7 +368,7 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/downloadButton"
                     style="@style/ActionRow"
-                    android:text="Download Game Data (940MB)"
+                    android:text="Download Game Data"
                     android:drawableStart="@drawable/ic_trash" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -377,6 +377,14 @@
                     android:text="Reinstall Game Data"
                     android:drawableStart="@drawable/ic_trash"
                     android:visibility="gone" />
+
+                <View style="@style/RowDivider" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/configsButton"
+                    style="@style/ActionRow"
+                    android:text="Echo Configs"
+                    android:drawableStart="@drawable/ic_settings" />
 
                 <View style="@style/RowDivider" />
 
@@ -467,7 +475,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:textSize="10sp"
-                android:text="Total Size: 894MB"
+                android:text="Echo VR updates itself in the game"
                 android:textColor="@color/echo_text_faint"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="8dp" />

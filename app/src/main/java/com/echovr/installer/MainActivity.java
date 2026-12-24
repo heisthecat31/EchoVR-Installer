@@ -38,6 +38,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.echovr.installer.core.DownloadSizes;
+
 
 public class MainActivity extends AppCompatActivity implements InstallerManager.Listener {
 
@@ -47,18 +49,18 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
     // UI Elements
     private View gameSelectionLayout, mainContentLayout;
     private TextView statusText;
-    private Button downloadButton, reinstallButton, checkGameUpdatesButton, grantPermissionsButton, launchEchoVRButton;
+    private Button downloadButton, reinstallButton, repairButton, grantPermissionsButton, launchEchoVRButton;
     private View uninstallEchoVRButton;
     private View helpButtonGame, helpButtonMain;
     private AlertDialog progressDialog;
 
     private static final String PREFS_NAME = "EchoVRInstallerPrefs";
-    private static final String PREF_PERMISSION_POPUP_SHOWN = "permission_popup_shown";
-    private static final String ECHO_VR_PACKAGE = "com.readyatdawn.r15";
+    private static final String ECHO_VR_PACKAGE = InstalledGame.PACKAGE;
     private static final String OLD_INSTALLER_PACKAGE = "com.echovr.installer";
-    private static final String CURRENT_VERSION = "5.0";
-    private boolean justInstalledEchoVr = false;
-    private boolean hasCheckedForNevrUpdate = false;
+    private static final String CURRENT_VERSION = BuildConfig.VERSION_NAME;
+    private boolean installAfterUninstall = false;
+    private ConfigsDialog configsDialog;
+    private DownloadSizes sizes;
 
     // Permissions Launchers
     private final ActivityResultLauncher<Intent> manageStorageLauncher = registerForActivityResult(
@@ -84,8 +86,10 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         manager = new InstallerManager(this, this);
         manager.checkForUpdates(CURRENT_VERSION, true);
+        configsDialog = new ConfigsDialog(this, manager);
 
         initializeViews();
+        refreshSizes();
         checkInstallPermission();
         offerOldInstallerRemoval();
 
@@ -105,6 +109,11 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
             Uri data = intent.getData();
             if (data != null && ECHO_VR_PACKAGE.equals(data.getSchemeSpecificPart()) && !isFinishing() && !isDestroyed()) {
                 checkState();
+                // The old build is gone: go on with the install the player asked for
+                if (installAfterUninstall && !isPackageInstalled(ECHO_VR_PACKAGE)) {
+                    installAfterUninstall = false;
+                    manager.installGame();
+                }
             }
         }
     };
@@ -143,7 +152,7 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
 
         downloadButton = findViewById(R.id.downloadButton);
         reinstallButton = findViewById(R.id.reinstallButton);
-        checkGameUpdatesButton = findViewById(R.id.checkGameUpdatesButton);
+        repairButton = findViewById(R.id.repairButton);
         grantPermissionsButton = findViewById(R.id.grantPermissionsButton);
         launchEchoVRButton = findViewById(R.id.launchEchoVRButton);
         uninstallEchoVRButton = findViewById(R.id.viewLobbyLinkButton);
@@ -152,17 +161,26 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         findViewById(R.id.newPlayerOption).setOnClickListener(v -> showNewPlayerDialog());
 
         // Actions
-        downloadButton.setOnClickListener(v -> manager.installGameData());
-        reinstallButton.setOnClickListener(v -> showConfirmDialog("Reinstall Game Data", "This will re-download all game data.", () -> manager.installGameData()));
-        checkGameUpdatesButton.setOnClickListener(v -> manager.checkNevrRuntimeUpdate(this::onNevrUpdateAvailable, true));
+        downloadButton.setOnClickListener(v -> {
+            if (state != null && state.foreign) onUninstallNeeded(false);
+            else manager.installGameData(false);
+        });
+        findViewById(R.id.configsButton).setOnClickListener(v -> configsDialog.show());
+        reinstallButton.setOnClickListener(v -> showConfirmDialog("Reinstall Game Data", "This downloads all game data and content again (" + DownloadSizes.text(sizes.data) + ").", () -> manager.installGameData(true)));
+        repairButton.setOnClickListener(v -> showConfirmDialog("Repair Echo VR",
+                "This installs Echo VR again, from the channel picked in Settings (" + (Channel.isBeta(this) ? "beta" : "stable")
+                        + "). Your game data stays; content that is missing or new is downloaded after that.\n\nYou don't need this for updates: Echo VR updates itself.", () -> manager.installGame()));
         grantPermissionsButton.setOnClickListener(v -> openAppPermissions());
         launchEchoVRButton.setOnClickListener(v -> launchEchoVR());
 
         // Uninstall Action. Game data lives in Echo VR's own media folder, which Android removes with the
         // app - and only once the uninstall is actually confirmed, so cancelling the system prompt keeps it.
         uninstallEchoVRButton.setOnClickListener(v -> showConfirmDialog("Uninstall Echo VR",
-                "This uninstalls Echo VR, and its game data goes with it. This can't be undone.\n\nAre you sure you want to proceed?",
-                this::uninstallEchoVR));
+                "This uninstalls Echo VR, and its game data and configs go with it. This can't be undone.\n\nAre you sure you want to proceed?",
+                () -> {
+                    installAfterUninstall = false; // left over if an earlier "Uninstall & Continue" was cancelled
+                    uninstallEchoVR();
+                }));
 
         // Utility Buttons
         View.OnClickListener clearCache = v -> showConfirmDialog("Clear Cache", "Delete temporary files? This does not affect installed game data.", () -> manager.clearCache());
@@ -201,21 +219,18 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
 
         Runnable render = () -> {
-            boolean isBeta = NevrRuntime.CHANNEL_BETA.equals(NevrRuntime.getChannel(this));
+            boolean isBeta = Channel.isBeta(this);
             styleSegment(stable, !isBeta);
             styleSegment(beta, isBeta);
-            description.setText(isBeta
+            description.setText((isBeta
                     ? "Get new Echo VR builds as soon as they're out. They may have bugs."
-                    : "Get Echo VR builds once they've been tested. Uses beta until the first stable release.");
+                    : "Get Echo VR builds once they've been tested.")
+                    + (isPackageInstalled(ECHO_VR_PACKAGE) ? " To move the Echo VR on this headset, tap Repair Echo VR after changing this." : ""));
         };
         View.OnClickListener pick = v -> {
-            String channel = v == beta ? NevrRuntime.CHANNEL_BETA : NevrRuntime.CHANNEL_STABLE;
-            if (channel.equals(NevrRuntime.getChannel(this))) return;
-            NevrRuntime.setChannel(this, channel);
+            Channel.setBeta(this, v == beta);
             render.run();
-            // Moving to a channel with a newer build offers it right away; an older one can't be
-            // installed over a newer one, so that just waits for the channel's next release.
-            if (isPackageInstalled(ECHO_VR_PACKAGE)) manager.checkNevrRuntimeUpdate(this::onNevrUpdateAvailable);
+            refreshSizes();
         };
         stable.setOnClickListener(pick);
         beta.setOnClickListener(pick);
@@ -230,68 +245,73 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         segment.setTextColor(getColor(selected ? R.color.echo_text : R.color.echo_text_faint));
     }
 
-    private void onNevrUpdateAvailable(NevrRuntime.Release release) {
+    /** The channels differ in what they download. */
+    private void refreshSizes() {
+        showSizes(DownloadSizes.usual(Channel.isBeta(this)));
+        manager.readDownloadSizes(this::showSizes);
+    }
+
+    @SuppressLint("SetTextI18n")
+    private void showSizes(DownloadSizes now) {
         if (isFinishing() || isDestroyed()) return;
-        String channel = NevrRuntime.CHANNEL_BETA.equals(release.channel) ? " (beta)" : "";
-        new AlertDialog.Builder(this)
-                .setTitle("Update Echo VR")
-                .setMessage("Echo VR " + release.version + channel + " is available (about "
-                        + (release.apk.size / (1024 * 1024)) + " MB). It installs over your current version and keeps your game data.\n\nDownload and install now?")
-                .setPositiveButton("DOWNLOAD & INSTALL", (d, w) -> manager.installNevrRuntime())
-                .setNegativeButton("LATER", null)
-                .show();
+        sizes = now;
+        ((TextView) findViewById(R.id.downloadSizeText)).setText("App " + DownloadSizes.text(now.app) + ", game data " + DownloadSizes.text(now.data));
+        if (state != null) showButtons();
+    }
+
+    /** The game data is there, but not everything else of the picked channel. */
+    private boolean contentMissing() {
+        return state.installed && !state.foreign && state.ready && sizes.missingPacks > 0;
+    }
+
+    private String downloadDataText() {
+        if (contentMissing()) return "Download Missing Content (" + DownloadSizes.text(sizes.missingPacks) + ")";
+        return "Download Game Data (" + DownloadSizes.text(sizes.data) + ")";
     }
 
     // --- DIALOGS ---
 
+    private InstallerManager.State state; // as last read; null until the first read is done
+
     private void checkState() {
-        boolean isInstalled = isPackageInstalled(ECHO_VR_PACKAGE);
+        manager.readState(this::showState);
+    }
 
-        if (isInstalled) {
-            gameSelectionLayout.setVisibility(View.GONE);
-            mainContentLayout.setVisibility(View.VISIBLE);
-            helpButtonGame.setVisibility(View.GONE);
-            helpButtonMain.setVisibility(View.VISIBLE);
+    private void showState(InstallerManager.State now) {
+        if (isFinishing() || isDestroyed()) return;
+        state = now;
+        boolean isInstalled = now.installed;
+        gameSelectionLayout.setVisibility(isInstalled ? View.GONE : View.VISIBLE);
+        mainContentLayout.setVisibility(isInstalled ? View.VISIBLE : View.GONE);
+        helpButtonGame.setVisibility(isInstalled ? View.GONE : View.VISIBLE);
+        helpButtonMain.setVisibility(isInstalled ? View.VISIBLE : View.GONE);
+        if (!isInstalled) return;
 
-            if (manager.verifyDataInstallation()) {
-                statusText.setText("●  Ready to play");
-                statusText.setTextColor(getColor(R.color.echo_good));
-                statusText.setBackgroundResource(R.drawable.chip_good_background);
-                downloadButton.setVisibility(View.GONE);
-                reinstallButton.setVisibility(View.VISIBLE);
-                checkGameUpdatesButton.setVisibility(View.VISIBLE);
-                grantPermissionsButton.setVisibility(View.VISIBLE);
-                launchEchoVRButton.setVisibility(View.VISIBLE);
-                uninstallEchoVRButton.setVisibility(View.VISIBLE);
+        showButtons();
+        if (manager.takeFinishedInstall(now)) manager.installGameData(false);
+    }
 
-                if (!hasCheckedForNevrUpdate) {
-                    hasCheckedForNevrUpdate = true;
-                    manager.checkNevrRuntimeUpdate(this::onNevrUpdateAvailable);
-                }
-            } else {
-                statusText.setText("●  Game data missing");
-                statusText.setTextColor(getColor(R.color.echo_warn));
-                statusText.setBackgroundResource(R.drawable.chip_warn_background);
-                downloadButton.setVisibility(View.VISIBLE);
-                reinstallButton.setVisibility(View.GONE);
-                checkGameUpdatesButton.setVisibility(View.GONE);
-                grantPermissionsButton.setVisibility(View.GONE);
-                launchEchoVRButton.setVisibility(View.GONE);
-                uninstallEchoVRButton.setVisibility(View.GONE);
-            }
+    private void showButtons() {
+        if (!state.installed) return;
+        boolean foreign = state.foreign, ready = state.ready;
+        if (foreign) setStatus("●  Old build", false);
+        else if (contentMissing()) setStatus("●  Content missing", false);
+        else if (ready) setStatus("●  Ready to play", true);
+        else setStatus("●  Game data missing", false);
 
-            if (!prefs.getBoolean(PREF_PERMISSION_POPUP_SHOWN, false)) {
-                showPermissionGuidance();
-            }
-            justInstalledEchoVr = false;
+        downloadButton.setText(foreign ? "Move To The New Echo VR" : downloadDataText());
+        downloadButton.setVisibility(foreign || !ready || contentMissing() ? View.VISIBLE : View.GONE);
+        reinstallButton.setVisibility(ready && !foreign ? View.VISIBLE : View.GONE);
+        repairButton.setVisibility(foreign ? View.GONE : View.VISIBLE);
+        grantPermissionsButton.setVisibility(ready ? View.VISIBLE : View.GONE);
+        launchEchoVRButton.setVisibility(ready ? View.VISIBLE : View.GONE);
+        uninstallEchoVRButton.setVisibility(View.VISIBLE);
+    }
 
-        } else {
-            gameSelectionLayout.setVisibility(View.VISIBLE);
-            mainContentLayout.setVisibility(View.GONE);
-            helpButtonGame.setVisibility(View.VISIBLE);
-            helpButtonMain.setVisibility(View.GONE);
-            prefs.edit().remove(PREF_PERMISSION_POPUP_SHOWN).apply();
-        }
+    private void setStatus(String text, boolean good) {
+        statusText.setText(text);
+        statusText.setTextColor(getColor(good ? R.color.echo_good : R.color.echo_warn));
+        statusText.setBackgroundResource(good ? R.drawable.chip_good_background : R.drawable.chip_warn_background);
     }
 
     // --- InstallerManager Callbacks ---
@@ -360,12 +380,64 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
     }
 
     @Override
-    public void onUpdateAvailable(String version, String notes, String url) {
+    public void onInstallerOpened() {
+        startPolling();
+    }
+
+    @Override
+    public void onUninstallNeeded(boolean otherAccount) {
+        if (isFinishing() || isDestroyed()) return;
+        if (otherAccount) {
+            onError("An Echo VR from another source is still installed for another account on this headset, so this one can't be installed. "
+                    + "Switch to the headset's main account and use Uninstall Echo VR there (it removes it for every account), then install again.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("One Uninstall First")
+                .setMessage("The Echo VR on this headset came from an older installer, or this headset's Echo VR key was lost. "
+                        + "Android won't install the new one over it, so the old one has to be uninstalled once.\n\n"
+                        + "Its game data and configs go with it. The game data is downloaded again (" + DownloadSizes.text(sizes.data) + ").\n\n"
+                        + "The install goes on by itself after you confirm.")
+                .setPositiveButton("UNINSTALL & CONTINUE", (d, w) -> {
+                    installAfterUninstall = true;
+                    uninstallEchoVR();
+                })
+                .setNegativeButton("LATER", null)
+                .show();
+    }
+
+    /** Android requires a human tap to grant another app's permissions, so this ends on Echo VR's App Info page. */
+    @Override
+    public void onGameReady(String contentProblem) {
+        if (isFinishing() || isDestroyed()) return;
+        refreshSizes();
+        checkState();
+        if (contentProblem != null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Some Content Is Missing")
+                    .setMessage("Echo VR and its game data are installed, but not all of its content (such as Echo Combat). " + contentProblem
+                            + "\n\nTap Download Missing Content to try again. Otherwise the game downloads it while you play and has it from the next start on.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Echo VR Is Installed")
+                .setMessage("One last step: Echo VR needs its own permissions, Microphone for voice chat and storage. "
+                        + "Tap Permissions to open its App Info page and allow them, then come back and tap Launch Echo VR.\n\n"
+                        + "From now on Echo VR updates itself with the UPDATES popup in the game. You don't need this installer again.")
+                .setPositiveButton("PERMISSIONS", (d, w) -> openAppPermissions())
+                .setNegativeButton("DONE", null)
+                .show();
+    }
+
+    @Override
+    public void onUpdateAvailable(String version, String notes, String url, String sha256) {
         String displayNotes = notes.length() > 500 ? notes.substring(0, 500) + "..." : notes;
         new AlertDialog.Builder(this)
                 .setTitle("Update Available: " + version)
                 .setMessage(displayNotes + "\n\nWould you like to download and install the update now?")
-                .setPositiveButton("DOWNLOAD UPDATE", (d, w) -> manager.downloadAndInstallUpdate(url, version))
+                .setPositiveButton("DOWNLOAD UPDATE", (d, w) -> manager.downloadAndInstallUpdate(url, version, sha256))
                 .setNegativeButton("LATER", null)
                 .show();
     }
@@ -491,7 +563,7 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         mainLayout.setBackgroundColor(Color.parseColor("#FF111928"));
 
         TextView instruction = new TextView(this);
-        instruction.setText("Installs the latest Echo VR (about 175 MB). It downloads and installs automatically, and updates install over it.");
+        instruction.setText("Downloads Echo VR and its game data (" + DownloadSizes.text(sizes.app + sizes.data) + ") and sets it up on this headset. Android asks you to confirm the install once.\n\nYou only do this once: later updates come inside the game.");
         instruction.setTextColor(Color.parseColor("#EEF3F8"));
         instruction.setTextSize(14);
         instruction.setGravity(Gravity.CENTER);
@@ -511,7 +583,7 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         cancelBtn.setOnClickListener(v -> dialog.dismiss());
         installBtn.setOnClickListener(v -> {
             dialog.dismiss();
-            manager.installNevrRuntime();
+            manager.installGame();
         });
         dialog.show();
     }
@@ -539,9 +611,11 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
                 "   - Reinstall game data\n" +
                 "   - Restart headset after doing both\n\n" +
                 "3. If it still crashes:\n" +
-                "   - Uninstall Echo VR\n" +
-                "   - Tap 'Install Echo VR' to reinstall it\n" +
-                "   - Restart device";
+                "   - Tap 'Repair Echo VR'\n" +
+                "   - Or uninstall Echo VR, then tap 'Install Echo VR'\n" +
+                "   - Restart device\n\n" +
+                "4. Echo VR updates itself: look for the UPDATES popup in the game.\n\n" +
+                "5. Keep the EchoVRInstaller folder in the headset's storage. It holds the key that lets a repair install over your Echo VR.";
         new AlertDialog.Builder(this)
                 .setTitle("Troubleshooting Guide")
                 .setMessage(message)
@@ -556,21 +630,6 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
                 .setPositiveButton("Yes", (d, w) -> action.run())
                 .setNegativeButton("No", null)
                 .show();
-    }
-
-    private void showPermissionGuidance() {
-        // Android requires a human tap to grant another app's runtime permissions - there's
-        // no API for us to flip them on for Echo VR automatically. Explain first, then hand
-        // off to its App Info screen so the toggles are one tap away instead of the user
-        // having to find it themselves.
-        new AlertDialog.Builder(this)
-                .setTitle("Permissions Recommended")
-                .setMessage("Echo VR needs its own permissions - Microphone for voice chat, plus any others it requests.\n\nTap Continue to open its App Info page, then grant them there. Android doesn't allow us to do this for you automatically.")
-                .setPositiveButton("Continue", (d, w) -> openAppPermissions())
-                .setNegativeButton("Later", null)
-                .setCancelable(false)
-                .show();
-        prefs.edit().putBoolean(PREF_PERMISSION_POPUP_SHOWN, true).apply();
     }
 
     private void openAppPermissions() {
@@ -650,11 +709,18 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
         // pause: keep an already-scheduled poll running in the background regardless of
         // whether this Activity is currently visible, and only start a new polling run if
         // one isn't already in flight (so repeated resumes don't keep resetting it to 0).
-        if (!pollingActive && !(isPackageInstalled(ECHO_VR_PACKAGE) && manager.verifyDataInstallation())) {
-            pollingActive = true;
-            resumePollAttempts = 0;
-            resumePollHandler.postDelayed(this::pollInstallState, RESUME_POLL_INTERVAL_MS);
-        }
+        if (!settled()) startPolling();
+    }
+
+    private boolean settled() {
+        return state != null && state.installed && state.ready;
+    }
+
+    private void startPolling() {
+        resumePollAttempts = 0;
+        if (pollingActive) return;
+        pollingActive = true;
+        resumePollHandler.postDelayed(this::pollInstallState, RESUME_POLL_INTERVAL_MS);
     }
 
     private final Handler resumePollHandler = new Handler(Looper.getMainLooper());
@@ -666,8 +732,7 @@ public class MainActivity extends AppCompatActivity implements InstallerManager.
     private void pollInstallState() {
         checkState();
         resumePollAttempts++;
-        boolean settled = isPackageInstalled(ECHO_VR_PACKAGE) && manager.verifyDataInstallation();
-        if (settled || resumePollAttempts >= RESUME_POLL_MAX_ATTEMPTS) {
+        if (settled() || resumePollAttempts >= RESUME_POLL_MAX_ATTEMPTS) {
             pollingActive = false;
             return;
         }

@@ -24,8 +24,10 @@ android {
         applicationId = "com.echovr.questinstaller"
         minSdk = 26
         targetSdk = 36
-        versionCode = 50
-        versionName = "5.0"
+        versionCode = 51
+        versionName = "5.1"
+        // -PechovrTestHost=http://10.0.2.2:8080 builds an app that takes everything from a stand-in server (README)
+        buildConfigField("String", "TEST_HOST", "\"${findProperty("echovrTestHost") ?: ""}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -52,9 +54,24 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
+    }
+    testOptions {
+        unitTests.all {
+            it.maxParallelForks = 4
+            it.maxHeapSize = "1g"
+            // The full-size test (StandInApkTest); skipped without these
+            it.systemProperty("standInApk", findProperty("echovrStandInApk") ?: "")
+            it.systemProperty("standInOut", findProperty("echovrStandInOut") ?: "")
+            it.systemProperty("standInKit", findProperty("echovrStandInKit") ?: "")
+            it.systemProperty("combatPack", findProperty("echovrCombatPack") ?: "")
+            it.testLogging.showStandardStreams = true
+        }
     }
     packaging {
         resources.excludes.add("META-INF/*") // Prevents signing conflicts
@@ -64,7 +81,9 @@ android {
 dependencies {
     implementation(libs.appcompat)
     implementation(libs.material)
+    implementation(libs.apksig)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
 }

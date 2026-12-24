@@ -110,3 +110,8 @@ Also checked a reference project for this same bot/community (github.com/Crafter
 - The v6 tester bundle (build `35fd246596`) lists `wallfire.off` in its switch list. Its own `tester_install.py` now accepts `.on` and `.off` names there; `TesterBundleInstaller` only accepted `.on` and would have refused the whole bundle. Now matches (`[A-Za-z0-9_-]+\.(on|off)`).
 - Ported the same script's AUD-9 TI-5 fix: the tester's `user.txt` id and `config.json` password are read *before* the install, not after. A signature-conflict uninstall wipes the test app's media folder, so reading afterwards gave a same-name reinstall a brand-new player id.
 - Bumped to 4.6 (versionCode 46).
+
+## 5.1
+
+- **Echo Configs**: add server configs, switch between them, go back to the default one. Same rules and same limit (4) as `/echo-config`. Added configs are written to `evr-configs-added.json` beside the game's `config.json`; EVR-Runtime 0.11.2 and newer shows them in CHANGE CONFIG.
+- The download sizes on the main page are the real ones, asked from the CDN, instead of a fixed text.
