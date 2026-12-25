@@ -20,6 +20,7 @@ import com.echovr.installer.core.GameData;
 import com.echovr.installer.core.Hashes;
 import com.echovr.installer.core.InstallException;
 import com.echovr.installer.core.PatchKit;
+import com.echovr.installer.core.ReleaseManifest;
 import com.echovr.installer.core.SideDownload;
 import com.echovr.installer.core.SigningKey;
 import com.echovr.installer.core.Sources;
@@ -75,7 +76,7 @@ public class InstallerManager {
     private final ExecutorService stateExecutor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean stateWaiting = new AtomicBoolean();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Sources sources = new Sources(BuildConfig.TEST_HOST);
+    private final Sources sources = new Sources(BuildConfig.TEST_HOST, BuildConfig.TEST_KEY);
     private final GameData gameData = new GameData(GAME_FILES_DIR);
     private final ContentPack contentPack = new ContentPack(GAME_FILES_DIR);
     private final ConfigStore configStore = new ConfigStore(GAME_FILES_DIR.getParentFile());
@@ -195,7 +196,8 @@ public class InstallerManager {
             String storeSha = manifest.sha256(Sources.STORE_APK), dataSha = manifest.sha256(Sources.DATA_ZIP);
             if (storeSha == null) throw storeApkMissing();
             if (dataSha == null) throw new InstallException("The game data isn't on the download server at the moment. Try again later.");
-            String kitSha = fetchKitSha256(downloader, beta);
+            ReleaseManifest release = fetchRelease(downloader, beta);
+            String kitSha = release.kitSha256;
 
             File store = new File(dir("base"), "echostore-" + storeSha.substring(0, 16) + ".apk");
             File kitFile = new File(dir("kit"), "evr-runtime-quest-" + kitSha.substring(0, 16) + ".zip");
@@ -211,7 +213,7 @@ public class InstallerManager {
             } catch (Downloader.HttpException e) {
                 throw e.isMissing() ? storeApkMissing() : e;
             }
-            downloader.download(sources.kit(beta), kitFile, kitSha, byteProgress(token, "Downloading the game update"));
+            downloader.download(release.kitUrl, kitFile, kitSha, byteProgress(token, "Downloading the game update"));
 
             File work = dir("work"), unsigned = new File(work, "unsigned.apk"), signed = new File(work, "echo-vr.apk");
             SigningKey key;
@@ -408,9 +410,10 @@ public class InstallerManager {
         return CdnManifest.parse(downloader.text(sources.manifest(), CdnManifest.MAX_BYTES));
     }
 
-    private String fetchKitSha256(Downloader downloader, boolean beta) throws IOException {
+    /** Signed, or it is no release: there is no way around it, also not the .sha256 file that older installers use. */
+    private ReleaseManifest fetchRelease(Downloader downloader, boolean beta) throws IOException {
         try {
-            return Sources.parseSha256(downloader.text(sources.kitSha256(beta), 4096));
+            return ReleaseManifest.open(downloader.text(sources.releaseManifest(beta), ReleaseManifest.MAX_BYTES), sources.releaseKey(), beta);
         } catch (Downloader.HttpException e) {
             if (!e.isMissing()) throw e;
             throw new InstallException(beta

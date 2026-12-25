@@ -43,12 +43,4 @@ public class CdnManifestTest {
             assertThrows(text, InstallException.class, () -> CdnManifest.parse(text));
         }
     }
-
-    @Test
-    public void readsAChecksumFile() throws Exception {
-        assertEquals(SHA, Sources.parseSha256(SHA + "  evr-runtime-quest.zip\n"));
-        assertEquals(SHA, Sources.parseSha256(SHA.toUpperCase() + "\r\n"));
-        assertThrows(InstallException.class, () -> Sources.parseSha256(""));
-        assertThrows(InstallException.class, () -> Sources.parseSha256("<html>"));
-    }
 }

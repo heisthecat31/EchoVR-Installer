@@ -1,0 +1,54 @@
+name: build
+# Every push to main and every pull request: the tests.
+# Push to main (or "Run workflow" on main): also the APK, signed with the installer's own key.
+#   - Every run keeps it as an artifact of the run.
+#   - With a versionName that has no release yet, it also goes into a DRAFT release. Nobody gets that until you press
+#     "Publish release" on GitHub: from then on every installer offers it as an update.
+# Raise versionCode and versionName in app/build.gradle.kts for a new version.
+#
+# Secret INSTALLER_SIGNING (repository secret): made by tools/copy-signing-secret.ps1. Pull requests from forks don't get it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: rm -f local.properties   # names a folder of somebody's PC; the runner has ANDROID_HOME
+      - run: bash ./gradlew testDebugUnitTest --console=plain
+
+  apk:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # the draft release
+    env:
+      # The certificate of the published V5.1. Android updates an app only when the new one has the same.
+      CERTIFICATE: 142854fdbb33f489dd39650c33d6b2a9a6a985b68659879fdaf26abad2fbde9f
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - name: Build and sign
+        env:
+          INSTALLER_SIGNING: ${{ secrets.INSTALLER_SIGNING }}
+        run: bash tools/ci-build.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: "${{ env.NAME }}", path: "out/${{ env.NAME }}.apk", if-no-files-found: error }
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci-draft.sh

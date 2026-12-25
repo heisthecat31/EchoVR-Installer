@@ -1,7 +1,5 @@
 package com.echovr.installer.core;
 
-import java.util.Locale;
-
 /** Where everything comes from. */
 public final class Sources {
     public static final String STORE_APK = "quest/base/echostore.apk";
@@ -12,11 +10,13 @@ public final class Sources {
     }
     public static final String KIT = "evr-runtime-quest.zip";
 
-    private final String cdn, manifest, releases;
+    private final String cdn, manifest, releases, releaseKey;
 
-    /** @param testHost empty, or a stand-in server for everything (a test build's -PechovrTestHost) */
-    public Sources(String testHost) {
+    /** @param testHost empty, or a stand-in server for everything (a test build's -PechovrTestHost)
+     *  @param testKey the public key of its releases (-PechovrTestKey); without a stand-in server it counts for nothing */
+    public Sources(String testHost, String testKey) {
         boolean real = testHost.isEmpty();
+        releaseKey = real ? ReleaseManifest.RELEASE_KEY : testKey;
         cdn = real ? "https://cdn.readyatdusk.com/" : testHost + "/cdn/";
         manifest = real ? "https://raw.githubusercontent.com/echo-vrce/cdn-manifest/main/manifest.json" : testHost + "/manifest.json";
         releases = real ? "https://github.com/echo-vrce/EVR-Runtime/releases/" : testHost + "/releases/";
@@ -30,19 +30,18 @@ public final class Sources {
         return cdn + path;
     }
 
-    /** Stable is the release marked latest; beta is the rolling devtest one. */
+    /** Stable is the release marked latest; beta is the rolling devtest one. Only for its size: ReleaseManifest names the one to install. */
     public String kit(boolean beta) {
         return releases + (beta ? "download/devtest/" : "latest/download/") + KIT;
     }
 
-    public String kitSha256(boolean beta) {
-        return kit(beta) + ".sha256";
+    /** That release's signed manifest (ReleaseManifest), which has the kit's checksum and lasting address. */
+    public String releaseManifest(boolean beta) {
+        return releases + (beta ? "download/devtest/" : "latest/download/") + "manifest.signed.json";
     }
 
-    /** "hash  name", as sha256sum writes it, or the hash alone. */
-    public static String parseSha256(String text) throws InstallException {
-        String hash = text.trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
-        if (!Hashes.isSha256(hash)) throw new InstallException("The Echo VR release's checksum couldn't be read. Try again later.");
-        return hash;
+    /** Who has to have signed it. */
+    public String releaseKey() {
+        return releaseKey;
     }
 }

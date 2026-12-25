@@ -28,6 +28,8 @@ android {
         versionName = "5.1"
         // -PechovrTestHost=http://10.0.2.2:8080 builds an app that takes everything from a stand-in server (README)
         buildConfigField("String", "TEST_HOST", "\"${findProperty("echovrTestHost") ?: ""}\"")
+        // -PechovrTestKey=<base64>: whose releases that app takes (evr-sign keygen prints it). Ignored without a test host.
+        buildConfigField("String", "TEST_KEY", "\"${findProperty("echovrTestKey") ?: ""}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -70,6 +72,8 @@ android {
             it.systemProperty("standInOut", findProperty("echovrStandInOut") ?: "")
             it.systemProperty("standInKit", findProperty("echovrStandInKit") ?: "")
             it.systemProperty("combatPack", findProperty("echovrCombatPack") ?: "")
+            it.systemProperty("signedManifest", findProperty("echovrSignedManifest") ?: "")
+            it.systemProperty("signedKey", findProperty("echovrSignedKey") ?: "")
             it.testLogging.showStandardStreams = true
         }
     }
@@ -82,6 +86,8 @@ dependencies {
     implementation(libs.appcompat)
     implementation(libs.material)
     implementation(libs.apksig)
+    // Ed25519: Android has its own only from 13 on. Its annotation library would clash with the older one here.
+    implementation(libs.tink) { exclude(group = "androidx.annotation") }
     testImplementation(libs.junit)
     testImplementation(libs.json)
     androidTestImplementation(libs.ext.junit)

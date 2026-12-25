@@ -57,7 +57,8 @@ Uninstalling Echo VR removes the configs as well.
 
 - **Builds your game on your headset:** it downloads the original Echo VR app and the current
   [EVR-Runtime](https://github.com/echo-vrce/EVR-Runtime) release, puts the two together, signs the result with a key made
-  on your headset, and installs it. Every file is checked first. If anything doesn't match, nothing is installed.
+  on your headset, and installs it. Every file is checked first, and the EVR-Runtime release
+  has to carry EVR-Runtime's own signature. If anything doesn't match, nothing is installed.
 - **Goes on where it stopped:** cancelled, lost the connection, or the headset went to sleep? Tap the same button again.
 - **Stable or beta:** pick the channel in **Settings**. An Echo VR that's already installed offers you the switch the next time it starts
   (from EVR-Runtime 1.0.1; before that, tap **Repair Echo VR** after changing the channel).
@@ -79,6 +80,7 @@ first. Don't share it.
 | "One Uninstall First" | Your Echo VR came from an older installer, or its key is gone. Tap **Uninstall & Continue**. |
 | "The connection was lost" | Tap again. The download goes on where it stopped. |
 | "This Echo VR release doesn't fit the original game" | Nothing was installed. Tap **Cache**, then try again. If it stays, report it with the whole message. |
+| "This Echo VR release isn't signed by EVR-Runtime" | Nothing was installed. Don't get the files elsewhere; report it. |
 | Downloads don't work | Restart the headset or switch Wi-Fi networks. |
 | Game crashes on launch | Grant Echo VR's permissions, tap **Repair Echo VR**, reinstall game data, then restart the headset. |
 
@@ -99,6 +101,17 @@ The parts that don't need Android are in `app/src/main/java/com/echovr/installer
   signed APK in that folder, for `apksigner`, `zipalign` and `aapt2`.
 - `-PechovrTestHost=http://10.0.2.2:8080` with `assembleDebug` builds an app that takes everything from a stand-in server:
   `/manifest.json`, `/cdn/quest/base/...`, `/releases/latest/download/...` and `/releases/download/devtest/...`. Never publish that one.
+  Its releases need a signature too: `-PechovrTestKey=<public key>` with the key that `evr-sign keygen` made (sign with `--label RELEASE`).
+
+### Releases
+
+GitHub builds and signs the app (`.github/workflows/build.yml`). Every push to `main` runs the tests and leaves the signed APK in the
+run's artifacts. For a new version, raise `versionCode` and `versionName` in `app/build.gradle.kts` and push: a **draft** release appears.
+Write what is new and press **Publish release**; from then on every installer offers it. There is no draft while EVR-Runtime's stable or
+beta release has no signed kit, because this installer would refuse to install it.
+
+It needs one repository secret, `INSTALLER_SIGNING`. `powershell -ExecutionPolicy Bypass -File tools\copy-signing-secret.ps1` puts it on
+the clipboard from the key on your PC, without showing it.
 
 ---
 
