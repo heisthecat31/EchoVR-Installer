@@ -24,8 +24,8 @@ android {
         applicationId = "com.echovr.questinstaller"
         minSdk = 26
         targetSdk = 36
-        versionCode = 51
-        versionName = "5.1"
+        versionCode = 52
+        versionName = "5.2"
         // -PechovrTestHost=http://10.0.2.2:8080 builds an app that takes everything from a stand-in server (README)
         buildConfigField("String", "TEST_HOST", "\"${findProperty("echovrTestHost") ?: ""}\"")
         // -PechovrTestKey=<base64>: whose releases that app takes (evr-sign keygen prints it). Ignored without a test host.
