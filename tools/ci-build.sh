@@ -23,8 +23,11 @@ version=$(sed -n 's/.*"versionName": *"\([^"]*\)".*/\1/p' app/build/outputs/apk/
 [ -f "$apk" ] && [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::no signed APK, or a strange version: '$version'"; exit 1; }
 # Without this a wrong key would go unnoticed until nobody can update.
 tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
-got=$(java -jar "$tools/lib/apksigner.jar" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d '\r')
-[ "$got" = "$CERTIFICATE" ] || { echo "::error::signed with another key ($got): players could not update"; exit 1; }
+# How a signer's line starts depends on the build-tools ("Signer #1 certificate...", "V2 Signer: certificate..."): every one counts.
+certs=$(java -jar "$tools/lib/apksigner.jar" verify --print-certs "$apk" | tr -d '\r')
+got=$(sed -n 's/^.*Signer.* certificate SHA-256 digest: *//p' <<< "$certs" | sort -u)
+[ -n "$got" ] || { echo "$certs"; echo "::error::can't read the signer from the apksigner of $tools (its output is above)"; exit 1; }
+[ "$got" = "$CERTIFICATE" ] || { echo "::error::signed with another key ("$got"): players could not update"; exit 1; }
 
 name="EchoVR-Installer-V$version"
 mkdir -p out && cp "$apk" "out/$name.apk"
